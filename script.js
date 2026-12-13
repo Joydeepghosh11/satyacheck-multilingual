@@ -14,7 +14,7 @@ const EXAMPLES = {
   }
 };
 
-const API_URL = "http://127.0.0.1:8000/predict";
+const API_URL = "https://satyacheck-multilingual.onrender.com/predict";
 const claimInput = document.getElementById("claimInput");
 const langIndicator = document.getElementById("langIndicator");
 
@@ -69,7 +69,7 @@ function renderResult(res) {
   document.getElementById("sourceNote").textContent = res.sourceNote;
 }
 
-// Main Verification Trigger (Connected to Live 3-Branch PyTorch Backend)
+// Main Verification Trigger (Connected to Live Neuro-Symbolic Backend)
 async function verifyClaim() {
   const text = claimInput.value.trim();
   if (!text) {
@@ -105,8 +105,8 @@ async function verifyClaim() {
     console.error("Backend connection error:", error);
     loadingBox.classList.add("hidden");
     alert(
-      "Backend server is not reachable at http://127.0.0.1:8000.\n" +
-      "Please make sure 'python -m uvicorn app:app' is running in your terminal."
+      "Could not reach the Render backend server.\n" +
+      "If the server was asleep on the free tier, please wait 30 seconds and click Verify again."
     );
   }
 }
