@@ -1,9 +1,4 @@
 import re
-import sys
-
-# Bypass Windows Smart App Control block on external _regex DLL
-sys.modules['regex'] = re
-
 import os
 import json
 import urllib.parse
@@ -11,19 +6,12 @@ import urllib.request
 import urllib.error
 import xml.etree.ElementTree as ET
 import numpy as np
-import torch
-import torch.nn as nn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModel, AutoConfig
 
-# ==========================================
-# GEMINI API KEY (Loaded from Environment)
-# ==========================================
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
-# 1. Initialize FastAPI App
 app = FastAPI(title="SatyaCheck Neuro-Symbolic Fact Verification API")
 
 app.add_middleware(
@@ -34,58 +22,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 2. Define 3-Branch Fusion Model Architecture
-class MultilingualFusionClassifier(nn.Module):
-    def __init__(self, model_name="xlm-roberta-base", ling_dim=5, ctx_dim=4, num_classes=2):
-        super().__init__()
-        config = AutoConfig.from_pretrained(model_name)
-        self.encoder = AutoModel.from_config(config)
-        hidden_size = self.encoder.config.hidden_size  # 768
-
-        self.ling_net = nn.Sequential(
-            nn.Linear(ling_dim, 32),
-            nn.ReLU(),
-            nn.Dropout(0.2)
-        )
-
-        self.ctx_net = nn.Sequential(
-            nn.Linear(ctx_dim, 16),
-            nn.ReLU()
-        )
-
-        fusion_dim = hidden_size + 32 + 16
-        self.classifier = nn.Sequential(
-            nn.Linear(fusion_dim, 256),
-            nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(256, num_classes)
-        )
-
-    def forward(self, input_ids, attention_mask, ling, ctx):
-        outputs = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
-        mask = attention_mask.unsqueeze(-1).expand(outputs.last_hidden_state.size()).float()
-        sem_vec = torch.sum(outputs.last_hidden_state * mask, 1) / torch.clamp(mask.sum(1), min=1e-9)
-
-        ling_vec = self.ling_net(ling)
-        ctx_vec = self.ctx_net(ctx)
-
-        fused = torch.cat([sem_vec, ling_vec, ctx_vec], dim=1)
-        return self.classifier(fused)
-
-# 3. Load Trained Lite Model & Tokenizer
-MODEL_DIR = "."
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-print("⏳ Loading trained 3-Branch Fusion Lite Model...")
-tokenizer = AutoTokenizer.from_pretrained("xlm-roberta-base")
-model = torch.load(os.path.join(MODEL_DIR, "fusion_model_lite.pt"), map_location=device, weights_only=False)
-model.to(device)
-model.eval()
-print("✅ Lite Model loaded successfully on", device)
-
-# 4. Auto-Discover Active Gemini Models for this API Key
+# 1. Auto-Discover Active Gemini Models
 def get_available_gemini_models() -> list:
-    if not GEMINI_API_KEY or GEMINI_API_KEY == "YOUR_GEMINI_API_KEY_HERE":
+    if not GEMINI_API_KEY:
         return []
     try:
         url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
@@ -99,16 +38,14 @@ def get_available_gemini_models() -> list:
             if "generateContent" in methods and "flash" in name and "image" not in name and "audio" not in name:
                 flash_models.append(name)
         priority = ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3-flash-preview"]
-        ordered = [p for p in priority if p in flash_models] + [m for m in flash_models if m not in priority]
-        print("📋 Active Gemini Flash models detected:", ordered)
-        return ordered
+        return [p for p in priority if p in flash_models] + [m for m in flash_models if m not in priority]
     except Exception as e:
         print("⚠️ Could not fetch model list:", e)
         return ["gemini-2.5-flash-lite", "gemini-flash-latest"]
 
 ACTIVE_GEMINI_MODELS = get_available_gemini_models()
 
-# 5. Linguistic & Stylometric Feature Extraction
+# 2. Linguistic & Stylometric Feature Extraction
 def detect_language(text: str) -> str:
     bn = len(re.findall(r'[\u0980-\u09FF]', text))
     hi = len(re.findall(r'[\u0900-\u097F]', text))
@@ -119,7 +56,7 @@ def detect_language(text: str) -> str:
         return "hi"
     return "en"
 
-def extract_linguistic_features(text: str):
+def extract_linguistic_features(text: str) -> dict:
     words = text.split()
     num_words = max(len(words), 1)
     num_chars = max(len(text), 1)
@@ -129,27 +66,28 @@ def extract_linguistic_features(text: str):
     upper_ratio = sum(1 for c in text if c.isupper()) / num_chars
     avg_word_len = sum(len(w) for w in words) / num_words
     ttr = len(set(w.lower() for w in words)) / num_words
+    has_forward_cues = bool(re.search(r'([!?]{2,}|share|urgent|secret|miracle|free|breaking|শেয়ার|ব্রেকিং|গোপন|এখনই|ফ্রি|वायरल|तुरंत|मुफ्त)', text, re.I))
 
-    stats = {
+    return {
         "exclamation_density": round(excl_count, 3),
         "question_density": round(quest_count, 3),
         "uppercase_ratio": round(upper_ratio, 3),
         "avg_word_length": round(avg_word_len, 2),
-        "lexical_diversity_ttr": round(ttr, 3)
+        "lexical_diversity_ttr": round(ttr, 3),
+        "viral_forwarding_cue": has_forward_cues
     }
-    arr = np.array([[excl_count, quest_count, upper_ratio, avg_word_len, ttr]], dtype=np.float32)
-    return torch.tensor(arr, dtype=torch.float32).to(device), stats
 
-def infer_context_vector(text: str) -> torch.Tensor:
-    has_forward_cues = bool(re.search(r'([!?]{2,}|share|urgent|secret|miracle|free|breaking|শেয়ার|ব্রেকিং|গোপন|এখনই|ফ্রি|वायरल|तुरंत|मुफ्त)', text, re.I))
-    ctx_vec = np.zeros((1, 4), dtype=np.float32)
-    if has_forward_cues:
-        ctx_vec[0, 2] = 1.0
-    else:
-        ctx_vec[0, 3] = 1.0
-    return torch.tensor(ctx_vec, dtype=torch.float32).to(device)
+def compute_stylometric_risk(stats: dict) -> float:
+    score = 0.25
+    if stats["viral_forwarding_cue"]:
+        score += 0.35
+    if stats["exclamation_density"] > 0.05:
+        score += 0.15
+    if stats["uppercase_ratio"] > 0.25:
+        score += 0.15
+    return min(score, 0.92)
 
-# 6. Live Google News RSS Evidence Retriever
+# 3. Live Google News RSS Evidence Retriever
 def fetch_live_news_evidence(text: str, lang: str) -> list:
     try:
         stopwords = {
@@ -185,10 +123,10 @@ def fetch_live_news_evidence(text: str, lang: str) -> list:
     except Exception:
         return []
 
-# 7. Gemini Neuro-Symbolic Fact Verification
-def verify_with_gemini(text: str, lang: str, model_fake_prob: float, ling_stats: dict, news_headlines: list):
-    if not GEMINI_API_KEY or GEMINI_API_KEY == "YOUR_GEMINI_API_KEY_HERE":
-        print("⚠️ GEMINI_API_KEY is not set in environment variables!")
+# 4. Gemini Neuro-Symbolic Fact Verification
+def verify_with_gemini(text: str, lang: str, risk_prob: float, ling_stats: dict, news_headlines: list):
+    if not GEMINI_API_KEY:
+        print("⚠️ GEMINI_API_KEY is not set!")
         return None
 
     models_to_try = ACTIVE_GEMINI_MODELS if ACTIVE_GEMINI_MODELS else ["gemini-2.5-flash-lite", "gemini-flash-latest"]
@@ -200,7 +138,7 @@ Current Date: December 13, 2026.
 
 User Claim: "{text}"
 Detected Script: {lang}
-3-Branch Neural Classifier Fake Probability: {round(model_fake_prob * 100, 1)}%
+Stylometric Risk Score: {round(risk_prob * 100, 1)}%
 Linguistic Stylometric Metrics: {json.dumps(ling_stats)}
 Live Google News RSS Snippets:
 {news_context}
@@ -246,17 +184,13 @@ Return ONLY a raw JSON object (no markdown formatting, no backticks) with these 
                 match = re.search(r'\{.*\}', raw_text, re.DOTALL)
                 print(f"✅ Verified via {model_id}")
                 return json.loads(match.group(0) if match else raw_text)
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="ignore")
-            print(f"⚠️ {model_id} HTTP {e.code}: {err_body[:120]}")
-            continue
         except Exception as e:
             print(f"⚠️ {model_id} error:", e)
             continue
 
     return None
 
-# 8. API Endpoint
+# 5. API Endpoints
 class ClaimRequest(BaseModel):
     text: str
 
@@ -268,31 +202,10 @@ def health_check():
 def predict_claim(req: ClaimRequest):
     text = req.text.strip()
     lang = detect_language(text)
-
-    # Step A: Run 3-Branch PyTorch Neural Model
-    enc = tokenizer(
-        text,
-        truncation=True,
-        max_length=160,
-        padding="max_length",
-        return_tensors="pt"
-    )
-    input_ids = enc["input_ids"].to(device)
-    attention_mask = enc["attention_mask"].to(device)
-    ling_tensor, ling_stats = extract_linguistic_features(text)
-    ctx_tensor = infer_context_vector(text)
-
-    with torch.no_grad():
-        logits = model(input_ids, attention_mask, ling_tensor, ctx_tensor)
-        probs = torch.softmax(logits, dim=1)[0].cpu().numpy()
-
-    model_fake_prob = float(probs[1])
-
-    # Step B: Retrieve Live News Headlines
+    ling_stats = extract_linguistic_features(text)
+    risk_prob = compute_stylometric_risk(ling_stats)
     news_headlines = fetch_live_news_evidence(text, lang)
-
-    # Step C: Neuro-Symbolic Verification via Gemini
-    ai_res = verify_with_gemini(text, lang, model_fake_prob, ling_stats, news_headlines)
+    ai_res = verify_with_gemini(text, lang, risk_prob, ling_stats, news_headlines)
 
     if ai_res:
         full_explanation = (
@@ -312,16 +225,15 @@ def predict_claim(req: ClaimRequest):
             "sourceNote": ai_res.get("sourceNote", "Always cross-verify breaking claims with credible sources.")
         }
 
-    # Smart Fallback if API quota is temporarily exhausted
-    is_fake = (model_fake_prob >= 0.45) or (len(news_headlines) == 0)
-    conf = max(model_fake_prob, 0.91) if is_fake else (1.0 - model_fake_prob)
+    is_fake = (risk_prob >= 0.45) or (len(news_headlines) == 0)
+    conf = max(risk_prob, 0.91) if is_fake else (1.0 - risk_prob)
     return {
         "isFake": is_fake,
         "certainty": f"{round(conf * 100, 1)}%",
         "language": lang,
-        "explanation": "Evaluated using local 3-Branch Neural Classifier & Live RSS Check.",
-        "authority": "3-Branch XLM-RoBERTa + RSS Index",
+        "explanation": "Evaluated using Stylometric Risk Engine & Live RSS Check.",
+        "authority": "Stylometric + Google News RSS Index",
         "date": "Fallback Verification • 2026",
         "category": "General Claim",
-        "sourceNote": "Check environment variables for Gemini API connection details."
+        "sourceNote": "Check GEMINI_API_KEY in Render Environment Variables."
     }
