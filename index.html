@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SatyaCheck | Multilingual Fact &amp; News Verification</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="logo">
+        <span class="logo-icon">✓</span>
+        <div>
+          <h1>SatyaCheck</h1>
+          <p>Multilingual Neuro-Symbolic Fact Verification (Bengali, Hindi &amp; English)</p>
+        </div>
+      </div>
+      <span class="lang-pill" id="langIndicator">Language: Auto-Detect</span>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <!-- Search / Input Card -->
+    <section class="search-card">
+      <h2>Verify any news, claim, or viral forward</h2>
+      <p class="helper-text">Enter any news headline, political claim, historical rumor, or viral message in Bengali, Hindi, English, or Banglish.</p>
+
+      <div class="textarea-wrap">
+        <textarea id="claimInput" rows="4" placeholder="এখানে বাংলা, हिन्दी, English বা Banglish-এ যেকোনো খবর বা দাবি লিখুন..."></textarea>
+      </div>
+
+      <!-- Quick Sample Chips -->
+      <div class="samples-section">
+        <span class="samples-title">Try an example:</span>
+        <div class="chips-row">
+          <button type="button" class="chip" onclick="fillExample('bn_bank')">🇧🇩 ব্যাংক অ্যাকাউন্ট বন্ধের গুজব</button>
+          <button type="button" class="chip" onclick="fillExample('bn_health')">🇧🇩 লেবু ও গরম জলে রোগ সারার দাবি</button>
+          <button type="button" class="chip" onclick="fillExample('hi_isro')">🇮🇳 ISRO उपग्रह प्रक्षेपण समाचार</button>
+          <button type="button" class="chip" onclick="fillExample('en_govt')">🇬🇧 Free Laptop Govt Scheme Forward</button>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn-primary" onclick="verifyClaim()">Check Fact Now</button>
+        <button type="button" class="btn-clear" onclick="resetAll()">Clear</button>
+      </div>
+    </section>
+
+    <!-- Processing Loader -->
+    <div id="loadingBox" class="loading-card hidden">
+      <div class="spinner"></div>
+      <p>Analyzing Linguistic, Semantic &amp; Contextual evidence across live sources...</p>
+    </div>
+
+    <!-- Clean Consumer Result Card -->
+    <section id="resultCard" class="result-card hidden">
+      <div id="statusHeader" class="status-header">
+        <div class="status-badge-group">
+          <span id="statusIcon" class="status-icon">✕</span>
+          <div>
+            <span id="statusTag" class="status-tag">FACT CHECK RESULT</span>
+            <h2 id="verdictHeading">FAKE / MISINFORMATION</h2>
+          </div>
+        </div>
+        <div class="trust-score">
+          <span>Certainty</span>
+          <strong id="certaintyValue">96%</strong>
+        </div>
+      </div>
+
+      <div class="result-body">
+        <!-- Why it is Fake or Real -->
+        <div class="explanation-box">
+          <h3>Linguistic, Semantic &amp; Contextual Analysis (<span id="inlineVerdict">Fake</span>)</h3>
+          <p id="explanationText" style="white-space: pre-line; line-height: 1.65;">
+            Analysis details will appear here.
+          </p>
+        </div>
+
+        <!-- Authority & Date Metadata -->
+        <div class="source-grid">
+          <div class="info-tile">
+            <span class="tile-label">Verification Authority / Reference</span>
+            <strong id="authorityName">PIB Fact Check &amp; Live News Index</strong>
+          </div>
+          <div class="info-tile">
+            <span class="tile-label">Verification Status &amp; Date</span>
+            <strong id="verifyDate">Verified on December 2026</strong>
+          </div>
+          <div class="info-tile">
+            <span class="tile-label">Domain Category</span>
+            <strong id="claimCategory">Multilingual Fact Verification</strong>
+          </div>
+        </div>
+
+        <!-- Official Reference Link Box -->
+        <div class="reference-bar">
+          <span>Verification Note:</span>
+          <p id="sourceNote">Always cross-verify breaking claims with established news agencies and official portals.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Multilingual Misinformation Detection System • Powered by 3-Branch Fusion &amp; Contextual AI</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
